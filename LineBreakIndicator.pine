@@ -1,0 +1,93 @@
+//@version=5
+indicator("Line Break Chart (No Arrays) - Corrected", "LBC", overlay=true)
+
+// Inputs
+lineBreakCount = input.int(3, title="Line Break Count", minval=2, maxval=3, tooltip="Number of lines to check for a reversal. Currently supports 2 or 3.")
+
+// State variables to store line break bar data without using arrays
+var float lb_open_1 = na, var float lb_close_1 = na, var float lb_high_1 = na, var float lb_low_1 = na
+var float lb_open_2 = na, var float lb_close_2 = na, var float lb_high_2 = na, var float lb_low_2 = na
+var float lb_open_3 = na, var float lb_close_3 = na, var float lb_high_3 = na, var float lb_low_3 = na
+
+// State variables to store the direction of each historical bar
+var int dir_1 = 0, var int dir_2 = 0, var int dir_3 = 0 // 1 for up, -1 for down
+
+// Procedure to shift history. This avoids code repetition.
+shift_history() =>
+    lb_open_3 := lb_open_2[1], lb_close_3 := lb_close_2[1], lb_high_3 := lb_high_2[1], lb_low_3 := lb_low_2[1], dir_3 := dir_2[1]
+    lb_open_2 := lb_open_1[1], lb_close_2 := lb_close_1[1], lb_high_2 := lb_high_1[1], lb_low_2 := lb_low_1[1], dir_2 := dir_1[1]
+
+// Initialize on the first bar
+if bar_index == 0
+    lb_open_1 := open
+    lb_close_1 := close
+    lb_high_1 := high
+    lb_low_1 := low
+    dir_1 := lb_close_1 > lb_open_1 ? 1 : -1
+else
+    // Carry forward previous state by default
+    lb_open_1 := lb_open_1[1], lb_close_1 := lb_close_1[1], lb_high_1 := lb_high_1[1], lb_low_1 := lb_low_1[1], dir_1 := dir_1[1]
+    lb_open_2 := lb_open_2[1], lb_close_2 := lb_close_2[1], lb_high_2 := lb_high_2[1], lb_low_2 := lb_low_2[1], dir_2 := dir_2[1]
+    lb_open_3 := lb_open_3[1], lb_close_3 := lb_close_3[1], lb_high_3 := lb_high_3[1], lb_low_3 := lb_low_3[1], dir_3 := dir_3[1]
+
+    // === Line Break Logic ===
+    isUpTrend = dir_1[1] == 1
+    isDownTrend = dir_1[1] == -1
+
+    prev_high_1 = lb_high_1[1]
+    prev_low_1 = lb_low_1[1]
+
+    // --- Calculate Reversal Prices ---
+    reversal_up_price = na
+    reversal_down_price = na
+
+    if isDownTrend
+        // Check for N consecutive down lines to calculate reversal price
+        if lineBreakCount == 2 and dir_1[1] == -1 and dir_2[1] == -1
+            reversal_up_price := math.max(lb_high_1[1], lb_high_2[1])
+        else if lineBreakCount == 3 and dir_1[1] == -1 and dir_2[1] == -1 and dir_3[1] == -1
+            reversal_up_price := math.max(lb_high_1[1], lb_high_2[1], lb_high_3[1])
+
+    if isUpTrend
+        // Check for N consecutive up lines to calculate reversal price
+        if lineBreakCount == 2 and dir_1[1] == 1 and dir_2[1] == 1
+            reversal_down_price := math.min(lb_low_1[1], lb_low_2[1])
+        else if lineBreakCount == 3 and dir_1[1] == 1 and dir_2[1] == 1 and dir_3[1] == 1
+            reversal_down_price := math.min(lb_low_1[1], lb_low_2[1], lb_low_3[1])
+
+    // --- Determine New Bar ---
+    new_bar = false
+    if isUpTrend and close > prev_high_1 // Continuation Up
+        shift_history()
+        lb_open_1 := prev_high_1
+        lb_close_1 := close
+        dir_1 := 1
+        new_bar := true
+    else if isDownTrend and close < prev_low_1 // Continuation Down
+        shift_history()
+        lb_open_1 := prev_low_1
+        lb_close_1 := close
+        dir_1 := -1
+        new_bar := true
+    else if isUpTrend and not na(reversal_down_price) and close < reversal_down_price // Reversal Up to Down
+        shift_history()
+        lb_open_1 := prev_high_1
+        lb_close_1 := close
+        dir_1 := -1
+        new_bar := true
+    else if isDownTrend and not na(reversal_up_price) and close > reversal_up_price // Reversal Down to Up
+        shift_history()
+        lb_open_1 := prev_low_1
+        lb_close_1 := close
+        dir_1 := 1
+        new_bar := true
+
+    // Update high/low for the new bar if one was created
+    if new_bar
+        lb_high_1 := math.max(lb_open_1, lb_close_1)
+        lb_low_1 := math.min(lb_open_1, lb_close_1)
+
+// --- Plotting ---
+bar_color = lb_close_1 > lb_open_1 ? color.new(color.green, 20) : color.new(color.red, 20)
+plot(lb_open_1, "Line Break Open", color=bar_color, style=plot.style_stepline, linewidth=2)
+plot(lb_close_1, "Line Break Close", color=bar_color, style=plot.style_stepline, linewidth=2)
